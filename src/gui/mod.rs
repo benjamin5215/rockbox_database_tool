@@ -1,8 +1,10 @@
 // =========================================================================================
 
-use eframe::egui;
+use eframe::egui::{self, Widget};
 
 use crate::database::{Database, DatabaseFile, DatabaseIndexEntry, DatabaseIndexEntryFlags};
+
+mod album_v2;
 
 // =========================================================================================
 
@@ -44,6 +46,9 @@ enum Screen {
     AlbumArtist,
     Grouping,
     CanonicalArtist,
+
+    V2Artists,
+    V2Album(album_v2::AlbumV2List),
 }
 
 impl PartialEq for Screen {
@@ -196,7 +201,7 @@ impl App {
                                 ui.label(format!("{}", entry.filename));
                                 ui.label(format!("{}", entry.composer));
                                 ui.label(format!("{}", entry.comment));
-                                ui.label(format!("{}", entry.albumn_artist));
+                                ui.label(format!("{}", entry.album_artist));
                                 ui.label(format!("{}", entry.grouping));
                                 ui.label(format!("{}", entry.year));
                                 ui.label(format!("{}", entry.disc_number));
@@ -221,7 +226,7 @@ impl App {
         );
     }
 
-    fn display_inspector(&self, inspector: &Inspector, ui: &mut egui::Ui) {
+    fn display_inspector(inspector: &Inspector, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.label(format!("Artist: {}", inspector.artist));
             ui.label(format!("album: {}", inspector.album));
@@ -254,41 +259,73 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &eframe::egui::Context, _frame: &mut eframe::Frame) {
         egui::CentralPanel::default().show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.selectable_value(&mut self.screen, Screen::Index, "Index");
-                ui.selectable_value(&mut self.screen, Screen::Artists, "Artists");
-                ui.selectable_value(&mut self.screen, Screen::Album, "Album");
-                ui.selectable_value(&mut self.screen, Screen::Genre, "Genre");
-                ui.selectable_value(&mut self.screen, Screen::Title, "Title");
-                ui.selectable_value(&mut self.screen, Screen::Filename, "Filename");
-                ui.selectable_value(&mut self.screen, Screen::Composer, "Composer");
-                ui.selectable_value(&mut self.screen, Screen::Comment, "Comment");
-                ui.selectable_value(&mut self.screen, Screen::AlbumArtist, "AlbumArtist");
-                ui.selectable_value(&mut self.screen, Screen::Grouping, "Grouping");
-                ui.selectable_value(&mut self.screen, Screen::CanonicalArtist, "CanonicalArtist");
+            egui::Grid::new("HeaderBarGrid").show(ui, |ui| {
+                ui.label("Debug Menus:");
 
-                if matches!(&self.screen, Screen::Inspector(_)) {
-                    ui.add_space(10.);
-                    ui.add(egui::Button::selectable(true, "Inspector"));
-                }
+                ui.horizontal(|ui| {
+                    ui.group(|ui| {
+                        ui.selectable_value(&mut self.screen, Screen::Index, "Index");
+                        ui.selectable_value(&mut self.screen, Screen::Artists, "Artists");
+                        ui.selectable_value(&mut self.screen, Screen::Album, "Album");
+                        ui.selectable_value(&mut self.screen, Screen::Genre, "Genre");
+                        ui.selectable_value(&mut self.screen, Screen::Title, "Title");
+                        ui.selectable_value(&mut self.screen, Screen::Filename, "Filename");
+                        ui.selectable_value(&mut self.screen, Screen::Composer, "Composer");
+                        ui.selectable_value(&mut self.screen, Screen::Comment, "Comment");
+                        ui.selectable_value(&mut self.screen, Screen::AlbumArtist, "AlbumArtist");
+                        ui.selectable_value(&mut self.screen, Screen::Grouping, "Grouping");
+                        ui.selectable_value(
+                            &mut self.screen,
+                            Screen::CanonicalArtist,
+                            "CanonicalArtist",
+                        );
+
+                        if matches!(&self.screen, Screen::Inspector(_)) {
+                            ui.add_space(10.);
+                            ui.add(egui::Button::selectable(true, "Inspector"));
+                        }
+                    });
+                });
+                ui.end_row();
+
+                ui.label("V2 Menus:");
+                ui.horizontal(|ui| {
+                    ui.group(|ui| {
+                        ui.selectable_value(&mut self.screen, Screen::V2Artists, "Artists v2");
+                        // ui.selectable_value(&mut self.screen, Screen::V2Albumn, "Albumn v2");
+
+                        let album_btn = egui::Button::selectable(
+                            matches!(&self.screen, Screen::V2Album(_)),
+                            "Album V2",
+                        );
+
+                        if album_btn.ui(ui).clicked() {
+                            self.screen =
+                                Screen::V2Album(album_v2::AlbumV2List::new(&self.database));
+                        }
+                    });
+                });
             });
 
-            ui.group(|ui| match &self.screen {
+            ui.group(|ui| match &mut self.screen {
                 Screen::Index => self.display_index(ui),
-                Screen::Inspector(inspector) => self.display_inspector(inspector, ui),
+                Screen::Inspector(inspector) => Self::display_inspector(inspector, ui),
 
                 Screen::Artists => self.display_database_file(&self.database.artists, ui),
-                Screen::Album => self.display_database_file(&self.database.albumn, ui),
+                Screen::Album => self.display_database_file(&self.database.album, ui),
                 Screen::Genre => self.display_database_file(&self.database.genre, ui),
                 Screen::Title => self.display_database_file(&self.database.title, ui),
                 Screen::Filename => self.display_database_file(&self.database.filename, ui),
                 Screen::Composer => self.display_database_file(&self.database.composer, ui),
                 Screen::Comment => self.display_database_file(&self.database.comment, ui),
-                Screen::AlbumArtist => self.display_database_file(&self.database.albumn_artist, ui),
+                Screen::AlbumArtist => self.display_database_file(&self.database.album_artist, ui),
                 Screen::Grouping => self.display_database_file(&self.database.grouping, ui),
                 Screen::CanonicalArtist => {
                     self.display_database_file(&self.database.canonical_artist, ui)
                 }
+
+                Screen::V2Artists => {}
+                Screen::V2Album(album_v2_list) => album_v2_list.ui(&self.database, ui),
             });
         });
     }
@@ -339,7 +376,7 @@ impl Inspector {
             filename,
             composer,
             comment,
-            albumn_artist,
+            album_artist: albumn_artist,
             grouping,
             year,
             disc_number,
@@ -358,7 +395,7 @@ impl Inspector {
             flags,
         } = *index_entry;
 
-        let find_offset = |database: &DatabaseFile, offset: usize| {
+        let find_offset = |database: &DatabaseFile, offset: u32| {
             let val = database
                 .entries
                 .iter()
@@ -367,16 +404,16 @@ impl Inspector {
             val.map(|val| val.data.clone()).unwrap_or_default()
         };
 
-        let artist = find_offset(&database.artists, artist as usize);
-        let album = find_offset(&database.albumn, album as usize);
-        let genre = find_offset(&database.genre, genre as usize);
-        let title = find_offset(&database.title, title as usize);
-        let filename = find_offset(&database.filename, filename as usize);
-        let composer = find_offset(&database.composer, composer as usize);
-        let comment = find_offset(&database.comment, comment as usize);
-        let album_artist = find_offset(&database.albumn_artist, albumn_artist as usize);
-        let grouping = find_offset(&database.grouping, grouping as usize);
-        let canonical_artist = find_offset(&database.canonical_artist, canonical_artist as usize);
+        let artist = find_offset(&database.artists, artist);
+        let album = find_offset(&database.album, album);
+        let genre = find_offset(&database.genre, genre);
+        let title = find_offset(&database.title, title);
+        let filename = find_offset(&database.filename, filename);
+        let composer = find_offset(&database.composer, composer);
+        let comment = find_offset(&database.comment, comment);
+        let album_artist = find_offset(&database.album_artist, albumn_artist);
+        let grouping = find_offset(&database.grouping, grouping);
+        let canonical_artist = find_offset(&database.canonical_artist, canonical_artist);
 
         Self {
             artist,

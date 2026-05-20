@@ -24,7 +24,7 @@ use anyhow::{Context, Result};
 // =========================================================================================
 
 #[derive(Debug)]
-enum DatabaseType {
+pub enum DatabaseType {
     Artist,
     Album,
     Genre,
@@ -93,16 +93,16 @@ impl Database {
             anyhow::bail!("Path {:?} is not a directory", path);
         }
 
-        let artists = DatabaseType::Artist.get_database("./")?;
-        let album = DatabaseType::Album.get_database("./")?;
-        let genre = DatabaseType::Genre.get_database("./")?;
-        let title = DatabaseType::Title.get_database("./")?;
-        let filename = DatabaseType::Filename.get_database("./")?;
-        let composer = DatabaseType::Composer.get_database("./")?;
-        let comment = DatabaseType::Comment.get_database("./")?;
-        let album_artist = DatabaseType::AlbumArtist.get_database("./")?;
-        let grouping = DatabaseType::Grouping.get_database("./")?;
-        let canonical_artist = DatabaseType::CanonicalArtist.get_database("./")?;
+        let artists = DatabaseType::Artist.get_database(&path)?;
+        let album = DatabaseType::Album.get_database(&path)?;
+        let genre = DatabaseType::Genre.get_database(&path)?;
+        let title = DatabaseType::Title.get_database(&path)?;
+        let filename = DatabaseType::Filename.get_database(&path)?;
+        let composer = DatabaseType::Composer.get_database(&path)?;
+        let comment = DatabaseType::Comment.get_database(&path)?;
+        let album_artist = DatabaseType::AlbumArtist.get_database(&path)?;
+        let grouping = DatabaseType::Grouping.get_database(&path)?;
+        let canonical_artist = DatabaseType::CanonicalArtist.get_database(&path)?;
 
         println!("Loading Index Database");
         let database_index_path = path.join("database_idx.tcd");
@@ -145,7 +145,6 @@ pub struct DatabaseEntry {
     /// Index of the item in the master index (Only applies to database_3 and _4.tcd)
     pub master_index: u32,
     /// The entry's Data
-    // pub data: Vec<u8>,
     pub data: String,
 }
 
@@ -213,7 +212,7 @@ impl DatabaseEntry {
         let data_length = header_values[0];
         let master_index = header_values[1];
 
-        f.seek(SeekFrom::Current(Self::HEADER_BYTES as i64))?;
+        // f.seek(SeekFrom::Current(Self::HEADER_BYTES as i64))?;
         let mut buf = vec![0; data_length as usize];
         f.read_exact(&mut buf)?;
 
