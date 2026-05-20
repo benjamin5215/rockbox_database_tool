@@ -1,6 +1,10 @@
+// =========================================================================================
+
 use eframe::egui;
 
-use crate::database::{Database, DatabaseFile};
+use crate::database::{Database, DatabaseFile, DatabaseIndexEntry};
+
+// =========================================================================================
 
 pub fn run() -> eframe::Result {
     let options = eframe::NativeOptions {
@@ -18,15 +22,17 @@ pub fn run() -> eframe::Result {
     )
 }
 
+// =========================================================================================
+
 pub struct App {
     _ctx: egui::Context,
     database: Database,
     screen: Screen,
 }
 
-#[derive(PartialEq, Eq, Clone, Copy)]
 enum Screen {
     Index,
+    Inspector(Inspector),
 
     Artists,
     Album,
@@ -39,6 +45,14 @@ enum Screen {
     Grouping,
     CanonicalArtist,
 }
+
+impl PartialEq for Screen {
+    fn eq(&self, other: &Self) -> bool {
+        core::mem::discriminant(self) == core::mem::discriminant(other)
+    }
+}
+
+// =========================================================================================
 
 impl App {
     pub fn new(_ctx: egui::Context) -> Self {
@@ -62,40 +76,6 @@ impl App {
         let text_style = egui::TextStyle::Body;
         let row_height = ui.text_style_height(&text_style);
 
-        // egui::ScrollArea::vertical().show_rows(ui, row_height, file.entries.len(), |ui, range| {
-        //     egui::Grid::new("DatabaseGrid")
-        //         .striped(true)
-        //         .show(ui, |ui| {
-        //             ui.label("Byte Offset");
-        //             ui.label("Data Length");
-        //             ui.label("Master Index");
-        //             ui.label("Data");
-        //             ui.end_row();
-
-        //             // file.entries.iter().for_each(|entry| {
-        //             //     ui.label(format!("{}", entry.byte_offset));
-        //             //     ui.label(format!("{}", entry.data_length));
-        //             //     ui.label(format!("{}", entry.master_index));
-        //             //     ui.label(format!("{}", entry.data));
-
-        //             //     ui.end_row();
-        //             // });
-
-        //             file.entries
-        //                 .get(range)
-        //                 .unwrap()
-        //                 .into_iter()
-        //                 .for_each(|entry| {
-        //                     ui.label(format!("{}", entry.byte_offset));
-        //                     ui.label(format!("{}", entry.data_length));
-        //                     ui.label(format!("{}", entry.master_index));
-        //                     ui.label(format!("{}", entry.data));
-
-        //                     ui.end_row();
-        //                 });
-        //         });
-        // });
-
         egui::ScrollArea::vertical().show_rows(ui, row_height, file.entries.len(), |ui, range| {
             egui::Grid::new("DatabaseGrid")
                 .striped(true)
@@ -106,15 +86,6 @@ impl App {
                     ui.label("Master Index");
                     ui.label("Data");
                     ui.end_row();
-
-                    // file.entries.iter().for_each(|entry| {
-                    //     ui.label(format!("{}", entry.byte_offset));
-                    //     ui.label(format!("{}", entry.data_length));
-                    //     ui.label(format!("{}", entry.master_index));
-                    //     ui.label(format!("{}", entry.data));
-
-                    //     ui.end_row();
-                    // });
 
                     file.entries
                         .get(range)
@@ -132,7 +103,7 @@ impl App {
         });
     }
 
-    fn display_index(&self, ui: &mut egui::Ui) {
+    fn display_index(&mut self, ui: &mut egui::Ui) {
         ui.heading("Header");
 
         ui.label(format!(
@@ -157,13 +128,10 @@ impl App {
             row_height,
             self.database.index.entries.len(),
             |ui, range| {
-                //     },
-                // );
-
-                // egui::ScrollArea::vertical().show(ui, |ui| {
                 egui::Grid::new("DatabaseGrid")
                     .striped(true)
                     .show(ui, |ui| {
+                        ui.label("Inspect");
                         ui.label("Artist");
                         ui.label("Album");
                         ui.label("Genre");
@@ -198,8 +166,12 @@ impl App {
                             .unwrap()
                             .into_iter()
                             .for_each(|entry| {
-                                // });
-                                // self.database.index.entries.iter().for_each(|entry| {
+                                if ui.button("Inspect").clicked() {
+                                    self.screen = Screen::Inspector(
+                                        Inspector::from_database_entry(&self.database, entry),
+                                    );
+                                }
+
                                 ui.label(format!("{}", entry.artist));
                                 ui.label(format!("{}", entry.album));
                                 ui.label(format!("{}", entry.genre));
@@ -231,6 +203,35 @@ impl App {
             },
         );
     }
+
+    fn display_inspector(&self, inspector: &Inspector, ui: &mut egui::Ui) {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.label(format!("Artist: {}", inspector.artist));
+            ui.label(format!("album: {}", inspector.album));
+            ui.label(format!("genre: {}", inspector.genre));
+            ui.label(format!("title: {}", inspector.title));
+            ui.label(format!("filename: {}", inspector.filename));
+            ui.label(format!("composer: {}", inspector.composer));
+            ui.label(format!("comment: {}", inspector.comment));
+            ui.label(format!("album_artist: {}", inspector.album_artist));
+            ui.label(format!("grouping: {}", inspector.grouping));
+            ui.label(format!("canonical_artist: {}", inspector.canonical_artist));
+            ui.label(format!("year: {}", inspector.year));
+            ui.label(format!("disc_number: {}", inspector.disc_number));
+            ui.label(format!("track_number: {}", inspector.track_number));
+            ui.label(format!("bitrate: {}", inspector.bitrate));
+            ui.label(format!("length: {}", inspector.length));
+            ui.label(format!("play_count: {}", inspector.play_count));
+            ui.label(format!("rating: {}", inspector.rating));
+            ui.label(format!("playtime: {}", inspector.playtime));
+            ui.label(format!("last_played: {}", inspector.last_played));
+            ui.label(format!("commit_id: {}", inspector.commit_id));
+            ui.label(format!("mtime: {}", inspector.mtime));
+            ui.label(format!("last_elapsed: {}", inspector.last_elapsed));
+            ui.label(format!("last_offset: {}", inspector.last_offset));
+            ui.label(format!("flags: {}", inspector.flags));
+        });
+    }
 }
 
 impl eframe::App for App {
@@ -248,10 +249,16 @@ impl eframe::App for App {
                 ui.selectable_value(&mut self.screen, Screen::AlbumArtist, "AlbumArtist");
                 ui.selectable_value(&mut self.screen, Screen::Grouping, "Grouping");
                 ui.selectable_value(&mut self.screen, Screen::CanonicalArtist, "CanonicalArtist");
+
+                if matches!(&self.screen, Screen::Inspector(_)) {
+                    ui.add_space(10.);
+                    ui.add(egui::Button::selectable(true, "Inspector"));
+                }
             });
 
-            ui.group(|ui| match self.screen {
+            ui.group(|ui| match &self.screen {
                 Screen::Index => self.display_index(ui),
+                Screen::Inspector(inspector) => self.display_inspector(inspector, ui),
 
                 Screen::Artists => self.display_database_file(&self.database.artists, ui),
                 Screen::Album => self.display_database_file(&self.database.albumn, ui),
@@ -269,3 +276,119 @@ impl eframe::App for App {
         });
     }
 }
+
+// =========================================================================================
+
+struct Inspector {
+    artist: String,
+    album: String,
+    genre: String,
+    title: String,
+    filename: String,
+    composer: String,
+    comment: String,
+    album_artist: String,
+    grouping: String,
+    canonical_artist: String,
+
+    year: u32,
+    disc_number: u32,
+    track_number: u32,
+    bitrate: u32,
+    /// In milliseconds
+    length: u32,
+    play_count: u32,
+    rating: u32,
+    playtime: u32,
+    last_played: u32,
+    commit_id: u32,
+    /// See link above
+    mtime: u32,
+    /// Elapsed time of last playback for automatic resume
+    last_elapsed: u32,
+    /// Last offset into the file for automatic resume
+    last_offset: u32,
+    /// See link above
+    flags: i32,
+}
+
+impl Inspector {
+    pub fn from_database_entry(database: &Database, index_entry: &DatabaseIndexEntry) -> Self {
+        let DatabaseIndexEntry {
+            artist,
+            album,
+            genre,
+            title,
+            filename,
+            composer,
+            comment,
+            albumn_artist,
+            grouping,
+            year,
+            disc_number,
+            track_number,
+            canonical_artist,
+            bitrate,
+            length,
+            play_count,
+            rating,
+            playtime,
+            last_played,
+            commit_id,
+            mtime,
+            last_elapsed,
+            last_offset,
+            flags,
+        } = *index_entry;
+
+        let find_offset = |database: &DatabaseFile, offset: usize| {
+            let val = database
+                .entries
+                .iter()
+                .find(|entry| entry.byte_offset == offset);
+
+            val.map(|val| val.data.clone()).unwrap_or_default()
+        };
+
+        let artist = find_offset(&database.artists, artist as usize);
+        let album = find_offset(&database.albumn, album as usize);
+        let genre = find_offset(&database.genre, genre as usize);
+        let title = find_offset(&database.title, title as usize);
+        let filename = find_offset(&database.filename, filename as usize);
+        let composer = find_offset(&database.composer, composer as usize);
+        let comment = find_offset(&database.comment, comment as usize);
+        let album_artist = find_offset(&database.albumn_artist, albumn_artist as usize);
+        let grouping = find_offset(&database.grouping, grouping as usize);
+        let canonical_artist = find_offset(&database.canonical_artist, canonical_artist as usize);
+
+        Self {
+            artist,
+            album,
+            genre,
+            title,
+            filename,
+            composer,
+            comment,
+            album_artist,
+            grouping,
+            canonical_artist,
+
+            year,
+            disc_number,
+            track_number,
+            bitrate,
+            length,
+            play_count,
+            rating,
+            playtime,
+            last_played,
+            commit_id,
+            mtime,
+            last_elapsed,
+            last_offset,
+            flags,
+        }
+    }
+}
+
+// =========================================================================================

@@ -333,7 +333,7 @@ impl DatabaseIndex {
                 // let flags = DatabaseIndexEntryFlags::from_bits(*flags).unwrap();
                 let flags = *flags;
 
-                byte_index += DATABASE_INDEX_ENTRY_LEN;
+                byte_index += DATABASE_INDEX_ENTRY_LEN * DATABASE_INDEX_ENTRY_SIZE;
 
                 DatabaseIndexEntry {
                     artist: values[0],
@@ -363,6 +363,8 @@ impl DatabaseIndex {
                 }
             })
             .collect::<Vec<_>>();
+
+        // assert_eq!(byte_index, data_size as usize - 24);
 
         Ok(DatabaseIndex {
             database_version,
