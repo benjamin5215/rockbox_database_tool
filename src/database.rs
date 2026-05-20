@@ -15,23 +15,70 @@
 
 use std::{
     fs::{File, metadata},
-    io::Read,
+    io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
 };
 
-use anyhow::Result;
+use anyhow::{Context, Result};
+
+// =========================================================================================
+
+#[derive(Debug)]
+enum DatabaseType {
+    Artist,
+    Album,
+    Genre,
+    Title,
+    Filename,
+    Composer,
+    Comment,
+    AlbumArtist,
+    Grouping,
+    CanonicalArtist,
+}
+
+impl DatabaseType {
+    pub fn get_path(&self, path: impl Into<PathBuf>) -> PathBuf {
+        let index = match self {
+            DatabaseType::Artist => 0,
+            DatabaseType::Album => 1,
+            DatabaseType::Genre => 2,
+            DatabaseType::Title => 3,
+            DatabaseType::Filename => 4,
+            DatabaseType::Composer => 5,
+            DatabaseType::Comment => 6,
+            DatabaseType::AlbumArtist => 7,
+            DatabaseType::Grouping => 8,
+            DatabaseType::CanonicalArtist => 12,
+        };
+
+        let path = path.into();
+        path.join(format!("database_{index}.tcd"))
+    }
+
+    pub fn get_entry_offset(&self, path: impl Into<PathBuf>, offset: u64) -> Result<DatabaseEntry> {
+        let path = self.get_path(path);
+        DatabaseEntry::from_file_offset(path, offset)
+    }
+
+    pub fn get_database(&self, path: impl Into<PathBuf>) -> Result<DatabaseFile> {
+        let path = self.get_path(path);
+        println!("Loading {self:?} database");
+        DatabaseFile::read_file(path)
+    }
+}
 
 // =========================================================================================
 
 pub struct Database {
     pub artists: DatabaseFile,
-    pub albumn: DatabaseFile,
+    pub album: DatabaseFile,
     pub genre: DatabaseFile,
     pub title: DatabaseFile,
     pub filename: DatabaseFile,
     pub composer: DatabaseFile,
     pub comment: DatabaseFile,
-    pub albumn_artist: DatabaseFile,
+    pub album_artist: DatabaseFile,
     pub grouping: DatabaseFile,
     pub canonical_artist: DatabaseFile,
 
@@ -46,51 +93,30 @@ impl Database {
             anyhow::bail!("Path {:?} is not a directory", path);
         }
 
-        let artist_path = path.join("database_0.tcd");
-        let album_path = path.join("database_1.tcd");
-        let genre_path = path.join("database_2.tcd");
-        let title_path = path.join("database_3.tcd");
-        let filename_path = path.join("database_4.tcd");
-        let composer_path = path.join("database_5.tcd");
-        let comment_path = path.join("database_6.tcd");
-        let album_artist_path = path.join("database_7.tcd");
-        let grouping_path = path.join("database_8.tcd");
-        let canonical_artist_path = path.join("database_12.tcd");
+        let artists = DatabaseType::Artist.get_database("./")?;
+        let album = DatabaseType::Album.get_database("./")?;
+        let genre = DatabaseType::Genre.get_database("./")?;
+        let title = DatabaseType::Title.get_database("./")?;
+        let filename = DatabaseType::Filename.get_database("./")?;
+        let composer = DatabaseType::Composer.get_database("./")?;
+        let comment = DatabaseType::Comment.get_database("./")?;
+        let album_artist = DatabaseType::AlbumArtist.get_database("./")?;
+        let grouping = DatabaseType::Grouping.get_database("./")?;
+        let canonical_artist = DatabaseType::CanonicalArtist.get_database("./")?;
 
-        let database_index_path = path.join("database_idx.tcd");
-
-        println!("Loading Artists Database");
-        let artists = DatabaseFile::read_file(&artist_path).unwrap();
-        println!("Loading Album Database");
-        let album = DatabaseFile::read_file(&album_path).unwrap();
-        println!("Loading Genre Database");
-        let genre = DatabaseFile::read_file(&genre_path).unwrap();
-        println!("Loading Title Database");
-        let title = DatabaseFile::read_file(&title_path).unwrap();
-        println!("Loading Filename Database");
-        let filename = DatabaseFile::read_file(&filename_path).unwrap();
-        println!("Loading Composer Database");
-        let composer = DatabaseFile::read_file(&composer_path).unwrap();
-        println!("Loading Comment Database");
-        let comment = DatabaseFile::read_file(&comment_path).unwrap();
-        println!("Loading Album Artist Database");
-        let album_artist = DatabaseFile::read_file(&album_artist_path).unwrap();
-        println!("Loading Grouping Database");
-        let grouping = DatabaseFile::read_file(&grouping_path).unwrap();
-        println!("Loading Canonical Artist Database");
-        let canonical_artist = DatabaseFile::read_file(&canonical_artist_path).unwrap();
         println!("Loading Index Database");
+        let database_index_path = path.join("database_idx.tcd");
         let index = DatabaseIndex::read_file(&database_index_path).unwrap();
 
         let new = Self {
             artists,
-            albumn: album,
+            album,
             genre,
             title,
             filename,
             composer,
             comment,
-            albumn_artist: album_artist,
+            album_artist,
             grouping,
             canonical_artist,
             index,
@@ -113,7 +139,7 @@ pub struct DatabaseFile {
 }
 
 pub struct DatabaseEntry {
-    pub byte_offset: usize,
+    pub byte_offset: u32,
     /// Length (in bytes) of the data portion of the entry
     pub data_length: u32,
     /// Index of the item in the master index (Only applies to database_3 and _4.tcd)
@@ -126,6 +152,8 @@ pub struct DatabaseEntry {
 // =========================================================================================
 
 impl DatabaseFile {
+    const HEADER_BYTES: usize = 12;
+
     pub fn read_file(path: impl Into<PathBuf>) -> Result<Self> {
         let path = path.into();
 
@@ -142,51 +170,25 @@ impl DatabaseFile {
     }
 
     pub fn read_bytes(bytes: &[u8]) -> Result<Self> {
-        let values: &[u32] = bytemuck::cast_slice(bytes.get(0..12).unwrap());
+        let values: &[u32] = bytemuck::cast_slice(bytes.get(0..Self::HEADER_BYTES).unwrap());
 
         let database_version = values[0];
         let data_size = values[1];
         let entries_len = values[2];
 
-        let mut byte_index = 12;
+        let mut byte_index = Self::HEADER_BYTES;
 
         let entries = (0..entries_len)
             .map(|_| {
                 let starting_byte_index = byte_index;
 
-                let entry_bytes = bytes.get(byte_index..byte_index + 8).unwrap();
-                let entry_bytes = entry_bytes.iter().copied().collect::<Vec<_>>();
-                let values: &[u32] = bytemuck::cast_slice(&entry_bytes);
-
-                byte_index += 8;
-
-                let data_length = values[0];
-                let master_index = values[1];
-
-                let data = bytes
-                    .get(byte_index..byte_index + data_length as usize)
-                    .unwrap();
-
-                byte_index += data_length as usize;
-
-                assert_eq!(
-                    byte_index,
-                    starting_byte_index + data_length as usize + 8 as usize
-                );
-
-                let data = data.iter().copied().collect::<Vec<_>>();
-                let str_data = String::from_utf8(data).unwrap();
-
-                DatabaseEntry {
-                    byte_offset: starting_byte_index,
-                    data_length,
-                    master_index,
-                    data: str_data,
-                }
+                let entry = DatabaseEntry::from_bytes_offset(bytes, starting_byte_index).unwrap();
+                byte_index += 8 + entry.data_length as usize;
+                entry
             })
             .collect::<Vec<_>>();
 
-        assert_eq!(byte_index - 12, data_size as usize);
+        assert_eq!(byte_index - Self::HEADER_BYTES, data_size as usize);
 
         Ok(DatabaseFile {
             database_version,
@@ -194,6 +196,80 @@ impl DatabaseFile {
             entries_len,
             entries,
         })
+    }
+}
+
+impl DatabaseEntry {
+    const HEADER_BYTES: usize = 8;
+
+    pub fn from_file_offset(path: impl Into<PathBuf>, offset: u64) -> Result<Self> {
+        let mut f = File::open(path.into())?;
+        f.seek(SeekFrom::Start(offset))?;
+        let mut buf = vec![0; Self::HEADER_BYTES];
+        f.read_exact(&mut buf)?;
+
+        let header_values: &[u32] = bytemuck::cast_slice(&buf);
+
+        let data_length = header_values[0];
+        let master_index = header_values[1];
+
+        f.seek(SeekFrom::Current(Self::HEADER_BYTES as i64))?;
+        let mut buf = vec![0; data_length as usize];
+        f.read_exact(&mut buf)?;
+
+        let str_data = String::from_utf8(buf)?;
+
+        let new = Self {
+            byte_offset: offset as u32,
+            data_length,
+            master_index,
+            data: str_data,
+        };
+
+        Ok(new)
+    }
+
+    pub fn from_bytes_offset(bytes: &[u8], offset: usize) -> Result<Self> {
+        let header_bytes = bytes
+            .get(offset..offset + Self::HEADER_BYTES)
+            .with_context(|| {
+                format!(
+                    "Failed to get header bytes: Invalid range ({}..{})",
+                    offset,
+                    offset + 8
+                )
+            })?;
+
+        let header_bytes = header_bytes.iter().copied().collect::<Vec<_>>();
+
+        let header_values: &[u32] = bytemuck::cast_slice(&header_bytes);
+        let data_length = header_values[0];
+        let master_index = header_values[1];
+
+        // Skip header
+        let data_offset = offset + Self::HEADER_BYTES;
+        let byte_data = bytes
+            .get(data_offset..data_offset + data_length as usize)
+            .with_context(|| {
+                format!(
+                    "Failed to get data bytes: Invalid range ({}..{})",
+                    data_offset,
+                    data_offset + data_length as usize
+                )
+            })?;
+
+        // String::from_utf8 requires owned vec
+        let owned_byte_data = byte_data.iter().copied().collect::<Vec<_>>();
+        let str_data = String::from_utf8(owned_byte_data)?;
+
+        let new = DatabaseEntry {
+            byte_offset: offset as u32,
+            data_length,
+            master_index,
+            data: str_data,
+        };
+
+        Ok(new)
     }
 }
 
@@ -232,7 +308,7 @@ pub struct DatabaseIndexEntry {
     /// Byte offset for tag file
     pub comment: u32,
     /// Byte offset for tag file
-    pub albumn_artist: u32,
+    pub album_artist: u32,
     /// Byte offset for tag file
     pub grouping: u32,
     pub year: u32,
@@ -260,6 +336,14 @@ pub struct DatabaseIndexEntry {
 
 bitflags::bitflags! {
     #[derive(Clone, Copy, Debug)]
+
+    /// # Matching files for resurrection
+    ///
+    /// The tagcache source lays out the following conditions for statistical data resurrection:
+    ///
+    /// * tag_length must match exactly
+    /// * if tag_filename matches as well, no further checking is required
+    /// * at least two of the tag_artist, tag_album, and tag_title hashes must match
     pub struct DatabaseIndexEntryFlags: i32 {
         /// file's mtime changed since rockbox last saw it.
         /// for simplicity reasons, rockbox creates a new entry in the index when this
@@ -325,7 +409,7 @@ impl DatabaseIndex {
                     filename: values[4],
                     composer: values[5],
                     comment: values[6],
-                    albumn_artist: values[7],
+                    album_artist: values[7],
                     grouping: values[8],
                     year: values[9],
                     disc_number: values[10],
@@ -348,6 +432,7 @@ impl DatabaseIndex {
             })
             .collect::<Vec<_>>();
 
+        // TODO - find out why this is completely wrong
         // assert_eq!(byte_index, data_size as usize - 24);
 
         Ok(DatabaseIndex {
