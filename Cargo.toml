@@ -1,0 +1,11 @@
+[package]
+name = "database_tools"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.102"
+bitflags = "2.11.1"
+bytemuck = "1.25.0"
+eframe = "0.33.3"
+egui_extras = "0.33.3"
