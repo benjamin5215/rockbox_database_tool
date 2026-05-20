@@ -148,24 +148,11 @@ impl DatabaseFile {
         let data_size = values[1];
         let entries_len = values[2];
 
-        // let header = Header {
-        //     database_version,
-        //     data_size,
-        //     entries,
-        // };
-
         let mut byte_index = 12;
 
         let entries = (0..entries_len)
             .map(|_| {
                 let starting_byte_index = byte_index;
-                // while byte_index % 4 != 0 {
-                //     byte_index += 1;
-                // }
-
-                // println!("1 - index = {byte_index}");
-                // let values: &[u32] =
-                //     bytemuck::cast_slice(bytes.get(byte_index..byte_index + 8).unwrap());
 
                 let entry_bytes = bytes.get(byte_index..byte_index + 8).unwrap();
                 let entry_bytes = entry_bytes.iter().copied().collect::<Vec<_>>();
@@ -188,9 +175,7 @@ impl DatabaseFile {
                 );
 
                 let data = data.iter().copied().collect::<Vec<_>>();
-
-                let str_data = String::from_utf8(data.clone()).unwrap();
-                // println!("Data = {str_data:?}");
+                let str_data = String::from_utf8(data).unwrap();
 
                 DatabaseEntry {
                     byte_offset: starting_byte_index,
@@ -230,6 +215,7 @@ pub struct DatabaseIndex {
     pub entries: Vec<DatabaseIndexEntry>,
 }
 
+#[derive(Debug)]
 pub struct DatabaseIndexEntry {
     /// Byte offset for tag file
     pub artist: u32,
@@ -269,11 +255,11 @@ pub struct DatabaseIndexEntry {
     /// Last offset into the file for automatic resume
     pub last_offset: u32,
     /// See link above
-    // pub flags: DatabaseIndexEntryFlags,
-    pub flags: i32,
+    pub flags: DatabaseIndexEntryFlags,
 }
 
 bitflags::bitflags! {
+    #[derive(Clone, Copy, Debug)]
     pub struct DatabaseIndexEntryFlags: i32 {
         /// file's mtime changed since rockbox last saw it.
         /// for simplicity reasons, rockbox creates a new entry in the index when this
@@ -318,8 +304,6 @@ impl DatabaseIndex {
 
         let entries = (0..entries_len)
             .map(|_| {
-                //
-
                 const DATABASE_INDEX_ENTRY_SIZE: usize = 4;
                 const DATABASE_INDEX_ENTRY_LEN: usize = 24;
 
@@ -329,13 +313,11 @@ impl DatabaseIndex {
                 let values: &[u32] = bytemuck::cast_slice(bytes.get(range).unwrap());
 
                 let flags: &i32 = bytemuck::cast_ref(&values[23]);
-                // println!("Flags = {flags}");
-                // let flags = DatabaseIndexEntryFlags::from_bits(*flags).unwrap();
-                let flags = *flags;
+                let flags = DatabaseIndexEntryFlags::from_bits(*flags).unwrap();
 
                 byte_index += DATABASE_INDEX_ENTRY_LEN * DATABASE_INDEX_ENTRY_SIZE;
 
-                DatabaseIndexEntry {
+                let entry = DatabaseIndexEntry {
                     artist: values[0],
                     album: values[1],
                     genre: values[2],
@@ -360,7 +342,9 @@ impl DatabaseIndex {
                     last_elapsed: values[21],
                     last_offset: values[22],
                     flags,
-                }
+                };
+
+                entry
             })
             .collect::<Vec<_>>();
 

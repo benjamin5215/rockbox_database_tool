@@ -2,7 +2,7 @@
 
 use eframe::egui;
 
-use crate::database::{Database, DatabaseFile, DatabaseIndexEntry};
+use crate::database::{Database, DatabaseFile, DatabaseIndexEntry, DatabaseIndexEntryFlags};
 
 // =========================================================================================
 
@@ -56,7 +56,7 @@ impl PartialEq for Screen {
 
 impl App {
     pub fn new(_ctx: egui::Context) -> Self {
-        let database = Database::load_dir("./data").unwrap();
+        let database = Database::load_dir("./").unwrap();
 
         Self {
             _ctx,
@@ -77,21 +77,32 @@ impl App {
         let row_height = ui.text_style_height(&text_style);
 
         egui::ScrollArea::vertical().show_rows(ui, row_height, file.entries.len(), |ui, range| {
+            ui.take_available_width();
+
             egui::Grid::new("DatabaseGrid")
                 .striped(true)
-                .start_row(range.start)
+                .num_columns(5)
                 .show(ui, |ui| {
+                    ui.label("#");
                     ui.label("Byte Offset");
                     ui.label("Data Length");
                     ui.label("Master Index");
-                    ui.label("Data");
+
+                    ui.add_sized(
+                        egui::vec2(ui.available_width(), row_height),
+                        egui::Label::new("Data").halign(egui::Align::LEFT),
+                    );
+
                     ui.end_row();
 
+                    let range_start = range.start;
                     file.entries
                         .get(range)
                         .unwrap()
                         .into_iter()
-                        .for_each(|entry| {
+                        .enumerate()
+                        .for_each(|(index, entry)| {
+                            ui.label(format!("{}", index + range_start));
                             ui.label(format!("{}", entry.byte_offset));
                             ui.label(format!("{}", entry.data_length));
                             ui.label(format!("{}", entry.master_index));
@@ -131,6 +142,7 @@ impl App {
                 egui::Grid::new("DatabaseGrid")
                     .striped(true)
                     .show(ui, |ui| {
+                        ui.label("#");
                         ui.label("Inspect");
                         ui.label("Artist");
                         ui.label("Album");
@@ -159,13 +171,18 @@ impl App {
 
                         ui.end_row();
 
+                        let range_start = range.start;
+
                         self.database
                             .index
                             .entries
                             .get(range)
                             .unwrap()
                             .into_iter()
-                            .for_each(|entry| {
+                            .enumerate()
+                            .for_each(|(index, entry)| {
+                                ui.label(format!("{}", index + range_start));
+
                                 if ui.button("Inspect").clicked() {
                                     self.screen = Screen::Inspector(
                                         Inspector::from_database_entry(&self.database, entry),
@@ -195,7 +212,7 @@ impl App {
                                 ui.label(format!("{}", entry.mtime));
                                 ui.label(format!("{}", entry.last_elapsed));
                                 ui.label(format!("{}", entry.last_offset));
-                                ui.label(format!("{}", entry.flags));
+                                ui.label(format!("{}", entry.flags.bits()));
 
                                 ui.end_row();
                             });
@@ -229,7 +246,7 @@ impl App {
             ui.label(format!("mtime: {}", inspector.mtime));
             ui.label(format!("last_elapsed: {}", inspector.last_elapsed));
             ui.label(format!("last_offset: {}", inspector.last_offset));
-            ui.label(format!("flags: {}", inspector.flags));
+            ui.label(format!("flags: {}", inspector.flags.bits()));
         });
     }
 }
@@ -309,7 +326,7 @@ struct Inspector {
     /// Last offset into the file for automatic resume
     last_offset: u32,
     /// See link above
-    flags: i32,
+    flags: DatabaseIndexEntryFlags,
 }
 
 impl Inspector {
