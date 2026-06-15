@@ -2,7 +2,7 @@
 
 use eframe::egui::{self, Widget};
 
-use crate::database::{Database, DatabaseFile, DatabaseIndexEntry, DatabaseIndexEntryFlags};
+use crate::database::{Database, DatabaseFile, DatabaseIndexEntry};
 
 mod album_v2;
 
@@ -47,7 +47,6 @@ enum Screen {
     Grouping,
     CanonicalArtist,
 
-    V2Artists,
     V2Album(album_v2::AlbumV2List),
 }
 
@@ -217,7 +216,7 @@ impl App {
                                 ui.label(format!("{}", entry.mtime));
                                 ui.label(format!("{}", entry.last_elapsed));
                                 ui.label(format!("{}", entry.last_offset));
-                                ui.label(format!("{}", entry.flags.bits()));
+                                ui.label(format!("{}", entry.flags));
 
                                 ui.end_row();
                             });
@@ -251,7 +250,7 @@ impl App {
             ui.label(format!("mtime: {}", inspector.mtime));
             ui.label(format!("last_elapsed: {}", inspector.last_elapsed));
             ui.label(format!("last_offset: {}", inspector.last_offset));
-            ui.label(format!("flags: {}", inspector.flags.bits()));
+            ui.label(format!("flags: {}", inspector.flags));
         });
     }
 }
@@ -260,7 +259,7 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &eframe::egui::Context, _frame: &mut eframe::Frame) {
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::Grid::new("HeaderBarGrid").show(ui, |ui| {
-                ui.label("Debug Menus:");
+                ui.label("Data Files:");
 
                 ui.horizontal(|ui| {
                     ui.group(|ui| {
@@ -291,12 +290,9 @@ impl eframe::App for App {
                 ui.label("V2 Menus:");
                 ui.horizontal(|ui| {
                     ui.group(|ui| {
-                        ui.selectable_value(&mut self.screen, Screen::V2Artists, "Artists v2");
-                        // ui.selectable_value(&mut self.screen, Screen::V2Albumn, "Albumn v2");
-
                         let album_btn = egui::Button::selectable(
                             matches!(&self.screen, Screen::V2Album(_)),
-                            "Album V2",
+                            "Albums",
                         );
 
                         if album_btn.ui(ui).clicked() {
@@ -324,7 +320,6 @@ impl eframe::App for App {
                     self.display_database_file(&self.database.canonical_artist, ui)
                 }
 
-                Screen::V2Artists => {}
                 Screen::V2Album(album_v2_list) => album_v2_list.ui(&self.database, ui),
             });
         });
@@ -363,7 +358,7 @@ struct Inspector {
     /// Last offset into the file for automatic resume
     last_offset: u32,
     /// See link above
-    flags: DatabaseIndexEntryFlags,
+    flags: i32,
 }
 
 impl Inspector {

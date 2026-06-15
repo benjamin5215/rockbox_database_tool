@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use anyhow::Result;
 use eframe::egui;
 
-use crate::database::{Database, DatabaseIndexEntryFlags, DatabaseType};
+use crate::database::{Database, DatabaseType};
 
 // =========================================================================================
 
@@ -53,7 +53,7 @@ struct AlbumSongEntry {
     mtime: u32,
     last_elapsed: u32,
     last_offset: u32,
-    flags: DatabaseIndexEntryFlags,
+    flags: i32,
 }
 
 // =========================================================================================
@@ -89,14 +89,14 @@ impl AlbumV2List {
                             .iter()
                             .find(|artist| artist.byte_offset == offset)
                             .unwrap()
-                            .data
-                            .clone()
+                            .get_data_stripped()
+                            .to_string()
                     })
                     .collect::<Vec<_>>();
 
                 let v2_entry = AlbumEntry {
                     offset: album.byte_offset,
-                    name: album.data.clone(),
+                    name: album.get_data_stripped().to_string(),
                     artists: artists,
                     songs: songs,
                 };
@@ -173,8 +173,8 @@ impl AlbumInspector {
                     data_type
                         .get_entry_offset("./", offset)
                         .unwrap()
-                        .data
-                        .clone()
+                        .get_data_stripped()
+                        .to_string()
                 };
 
                 let title = get_data(DatabaseType::Title, index_entry.title as u64);
@@ -236,12 +236,17 @@ impl AlbumInspector {
             return true;
         }
 
+        ui.style_mut().spacing.scroll = egui::style::ScrollStyle::solid();
+
         ui.heading(&self.album_name);
         ui.label(format!("Artists: {:?}", self.artists));
 
         let scroll = egui::ScrollArea::both().id_salt("AlbumV2SongScroll");
         scroll.show(ui, |ui| {
-            egui::Grid::new("AlbumV2SongGrid").show(ui, |ui| {
+            let grid = egui::Grid::new("AlbumV2SongGrid").striped(true);
+            grid.show(ui, |ui| {
+                ui.label("");
+
                 ui.label("Title");
                 ui.label("artist");
                 ui.label("genre");

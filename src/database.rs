@@ -270,6 +270,14 @@ impl DatabaseEntry {
 
         Ok(new)
     }
+
+    pub fn get_data_stripped(&self) -> &str {
+        &self
+            .data
+            .split_once('\0')
+            .map(|val| val.0)
+            .unwrap_or_default()
+    }
 }
 
 // =========================================================================================
@@ -290,7 +298,8 @@ pub struct DatabaseIndex {
     pub entries: Vec<DatabaseIndexEntry>,
 }
 
-#[derive(Debug)]
+#[repr(C)]
+#[derive(Debug, Clone)]
 pub struct DatabaseIndexEntry {
     /// Byte offset for tag file
     pub artist: u32,
@@ -330,40 +339,75 @@ pub struct DatabaseIndexEntry {
     /// Last offset into the file for automatic resume
     pub last_offset: u32,
     /// See link above
-    pub flags: DatabaseIndexEntryFlags,
+    pub flags: i32,
 }
 
-bitflags::bitflags! {
-    #[derive(Clone, Copy, Debug)]
-
-    /// # Matching files for resurrection
-    ///
-    /// The tagcache source lays out the following conditions for statistical data resurrection:
-    ///
-    /// * tag_length must match exactly
-    /// * if tag_filename matches as well, no further checking is required
-    /// * at least two of the tag_artist, tag_album, and tag_title hashes must match
-    pub struct DatabaseIndexEntryFlags: i32 {
-        /// file's mtime changed since rockbox last saw it.
-        /// for simplicity reasons, rockbox creates a new entry in the index when this
-        /// happens, and flags the old one DELETED
-        const FLAG_DELETED =     0b00000001; // 1
-        /// filename is a dircache pointer. Only affects the in-RAM DB, not the one on disk
-        const FLAG_DIRCACHE =    0b00000010; // 2
-        /// numeric data in for the track was modified
-        const FLAG_DIRTY =       0b00000100; // 4
-        /// track number was generated from the filename because the tag was missing
-        const FLAG_TRKNUMGEN =   0b00001000; // 8
-        /// "statistics data has been resurrected". An entry flagged as DELETED was found
-        /// to have data matching this entry's, so staistical data was restored from this
-        /// DELETED entry.
-        const FLAG_RESURRECTED = 0b00010000; // 16
-    }
-}
+// bitflags::bitflags! {
+//     /// # Matching files for resurrection
+//     ///
+//     /// The tagcache source lays out the following conditions for statistical data resurrection:
+//     ///
+//     /// * tag_length must match exactly
+//     /// * if tag_filename matches as well, no further checking is required
+//     /// * at least two of the tag_artist, tag_album, and tag_title hashes must match
+//     pub struct DatabaseIndexEntryFlags: i32 {
+//         /// file's mtime changed since rockbox last saw it.
+//         /// for simplicity reasons, rockbox creates a new entry in the index when this
+//         /// happens, and flags the old one DELETED
+//         const FLAG_DELETED =     0b00000001; // 1
+//         /// filename is a dircache pointer. Only affects the in-RAM DB, not the one on disk
+//         const FLAG_DIRCACHE =    0b00000010; // 2
+//         /// numeric data in for the track was modified
+//         const FLAG_DIRTY =       0b00000100; // 4
+//         /// track number was generated from the filename because the tag was missing
+//         const FLAG_TRKNUMGEN =   0b00001000; // 8
+//         /// "statistics data has been resurrected". An entry flagged as DELETED was found
+//         /// to have data matching this entry's, so staistical data was restored from this
+//         /// DELETED entry.
+//         const FLAG_RESURRECTED = 0b00010000; // 16
+//     }
+// }
 
 // =========================================================================================
 
 impl DatabaseIndex {
+    const HEADER_BYTES: usize = 24;
+    const ENTRY_SIZE: usize = 4 * 24;
+
+    pub fn write_bytes_offset(&self, path: impl Into<PathBuf>, offset: u64) -> Result<()> {
+        assert!((offset as usize - Self::HEADER_BYTES) % Self::ENTRY_SIZE == 0);
+
+        let database_index_path = path.into().join("database_idx.tcd");
+
+        let mut f = File::open(database_index_path)?;
+        f.seek(SeekFrom::Start(offset))?;
+        // let mut buf = vec![0; Self::HEADER_BYTES];
+        // f.read_exact(&mut buf)?;
+
+        // let bytes: &[u8] = bytemuck::cast_slice(&[self]);
+        // f.write
+
+        // let header_values: &[u32] = bytemuck::cast_slice(&buf);
+
+        // let data_length = header_values[0];
+        // let master_index = header_values[1];
+
+        // // f.seek(SeekFrom::Current(Self::HEADER_BYTES as i64))?;
+        // let mut buf = vec![0; data_length as usize];
+        // f.read_exact(&mut buf)?;
+
+        // let str_data = String::from_utf8(buf)?;
+
+        // let new = Self {
+        //     byte_offset: offset as u32,
+        //     data_length,
+        //     master_index,
+        //     data: str_data,
+        // };
+
+        todo!();
+    }
+
     pub fn read_file(path: &Path) -> Result<Self> {
         let mut f = File::open(path)?;
         let metadata = metadata(path)?;
@@ -374,7 +418,7 @@ impl DatabaseIndex {
     }
 
     pub fn read_bytes(bytes: &[u8]) -> Result<Self> {
-        let values: &[u32] = bytemuck::cast_slice(bytes.get(0..24).unwrap());
+        let values: &[u32] = bytemuck::cast_slice(bytes.get(0..Self::HEADER_BYTES).unwrap());
 
         let database_version = values[0];
         let data_size = values[1];
@@ -383,22 +427,19 @@ impl DatabaseIndex {
         let commit_id = values[4];
         let dirty = values[5];
 
-        let mut byte_index = 24;
+        let mut byte_index = Self::HEADER_BYTES;
 
         let entries = (0..entries_len)
             .map(|_| {
-                const DATABASE_INDEX_ENTRY_SIZE: usize = 4;
-                const DATABASE_INDEX_ENTRY_LEN: usize = 24;
-
-                let range =
-                    byte_index..byte_index + DATABASE_INDEX_ENTRY_LEN * DATABASE_INDEX_ENTRY_SIZE;
+                let range = byte_index..byte_index + Self::ENTRY_SIZE;
 
                 let values: &[u32] = bytemuck::cast_slice(bytes.get(range).unwrap());
 
                 let flags: &i32 = bytemuck::cast_ref(&values[23]);
-                let flags = DatabaseIndexEntryFlags::from_bits(*flags).unwrap();
+                // let flags = DatabaseIndexEntryFlags::from_bits(*flags).unwrap();
+                let flags = *flags;
 
-                byte_index += DATABASE_INDEX_ENTRY_LEN * DATABASE_INDEX_ENTRY_SIZE;
+                byte_index += Self::ENTRY_SIZE;
 
                 let entry = DatabaseIndexEntry {
                     artist: values[0],
